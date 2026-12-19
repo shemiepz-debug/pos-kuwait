@@ -22,6 +22,13 @@ assert(!webHtml.includes('your-app.' + 'up.railway.app'), 'web/index.html has no
 assert(webHtml.includes('window.iOSBridge'), 'web/index.html supports window.iOSBridge');
 assert(webHtml.includes('window.AndroidBridge'), 'web/index.html supports window.AndroidBridge');
 assert(webHtml.includes('window.ElectronBridge'), 'web/index.html supports window.ElectronBridge');
+assert(webHtml.includes('/events?apiKey='), 'web/index.html includes SSE real-time sync stream');
+assert(webHtml.includes('_mergeShopData'), 'web/index.html includes conflict auto-merge');
+assert(webHtml.includes('_encodeSyncCode'), 'web/index.html includes multi-device Sync Code pairing');
+assert(webHtml.includes('pos_tracker_offline_v1'), 'web/index.html includes IndexedDB offline vault');
+assert(webHtml.includes('_getPending'), 'web/index.html includes persistent offline pending sync queue');
+assert(webHtml.includes('Owner Staff & Access Panel'), 'web/index.html includes Owner Admin Staff panel');
+assert(webHtml.includes('addShopStaff'), 'web/index.html includes Super Admin Add Staff modal');
 assert(webHtml.includes('_SuperAdminPortal'), 'web/index.html includes unified Super Admin portal');
 
 // Parse every inline <script> block using Node's V8 compiler

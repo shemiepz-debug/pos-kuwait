@@ -30,6 +30,9 @@
   .modal-bg{position:fixed;inset:0;background:rgba(43,23,21,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
   .modal{background:var(--card);border:1px solid var(--border);border-radius:16px;width:100%;max-width:740px;max-height:90vh;overflow:auto;padding:20px}
   .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .pat-box{display:inline-block;padding:6px;border:2px solid var(--border);border-radius:16px;background:var(--bg);margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+  .pat-grid{position:relative;width:216px;height:216px;cursor:crosshair;touch-action:none;user-select:none}
+  .pat-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 </style>
 </head>
 <body>
@@ -37,7 +40,7 @@
   <form class="card" id="loginForm">
     <h1>Super Admin</h1>
     <p class="muted">POS Tracker fleet &amp; staff control</p>
-    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="email" type="email" value="shamiepz@gmail.com" placeholder="Email" autocomplete="username" required>
     <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
     <div id="loginErr"></div>
     <button class="btn-primary" style="width:100%;margin-top:12px;padding:12px" type="submit">Sign In</button>
@@ -59,6 +62,29 @@
       <tbody id="shopRows"><tr><td colspan="7" class="muted">Loading...</td></tr></tbody>
     </table>
   </div>
+  <div class="card" id="mtSection">
+    <div class="top">
+      <div><b style="font-size:15px">Multi-Tenant &amp; Multi-Branch Platform (v2 RLS)</b><div class="muted-sm" id="mtTelemetry">Loading platform telemetry...</div></div>
+      <button class="btn-ghost" onclick="loadTenantsV2()">Refresh Tenants</button>
+    </div>
+    <div id="mtMsg"></div>
+    <form id="createTenantForm" class="card" style="margin-top:10px;padding:12px">
+      <b style="font-size:12px">Provision New Tenant + Default Branch + Owner (6-Digit PIN)</b>
+      <div class="grid2" style="margin-top:6px">
+        <input id="tnName" placeholder="Business / Tenant Name *" required>
+        <input id="tnBranch" placeholder="First Branch Name (e.g. Ardiya Main)">
+        <input id="tnOwnerName" placeholder="Owner Full Name *" required>
+        <input id="tnOwnerUser" placeholder="Owner Username *" required>
+        <input id="tnOwnerPin" inputmode="numeric" maxlength="6" placeholder="Owner 6-Digit PIN *" required>
+        <select id="tnPlan"><option value="standard">Plan: Standard (20 Branches)</option><option value="enterprise">Plan: Enterprise (50 Branches)</option></select>
+      </div>
+      <div style="margin-top:8px;text-align:right"><button type="submit" class="btn-primary">+ Create Tenant</button></div>
+    </form>
+    <table style="margin-top:10px">
+      <thead><tr><th>Tenant</th><th>Plan / Status</th><th>Branches</th><th>Terminals</th><th>Orders</th><th>Actions</th></tr></thead>
+      <tbody id="tenantRows"><tr><td colspan="6" class="muted">Loading tenants...</td></tr></tbody>
+    </table>
+  </div>
   <div class="card">
     <div class="top"><b style="font-size:14px">Recent Admin Activity</b></div>
     <table><thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Shop</th><th>Details</th></tr></thead><tbody id="auditRows"></tbody></table>
@@ -73,19 +99,27 @@
     </div>
     <div id="staffMsg"></div>
     <form id="addStaffForm" class="card" style="margin-top:12px;padding:14px">
-      <b style="font-size:13px">Add New Staff Member (Syncs Live to Shop Devices)</b>
+      <b style="font-size:13px">Add New Staff Member (6-Digit PIN or Pattern — Syncs Live)</b>
       <div class="grid2" style="margin-top:6px">
         <input id="stName" placeholder="Full Name *" required>
         <input id="stUser" placeholder="Username (e.g. ali01) *" required>
-        <input id="stPass" type="password" placeholder="Password (8+ letters & numbers) *" required>
         <select id="stRole">
           <option value="Cashier">Cashier</option>
           <option value="Manager">Manager</option>
           <option value="Purchase Manager">Purchase Manager</option>
           <option value="Admin">Admin (Owner)</option>
         </select>
+        <select id="stAuthType" onchange="toggleStAuth()">
+          <option value="pin">Login Type: 6-Digit PIN</option>
+          <option value="pattern">Login Type: Pattern Lock</option>
+        </select>
+        <input id="stPin" inputmode="numeric" maxlength="6" placeholder="6-Digit PIN (e.g. 123456) *">
         <input id="stPhone" placeholder="Phone (optional)">
         <input id="stRate" type="number" step="0.001" min="0" placeholder="Hourly Rate KWD (optional)">
+      </div>
+      <div id="stPatWrap" style="display:none;margin-top:10px">
+        <div class="muted-sm">Draw Pattern (connect 4+ dots): <b id="stPatStatus">Not set</b> <button type="button" class="btn-ghost" style="padding:3px 8px;margin-left:6px" onclick="clearPat()">Clear</button></div>
+        <div class="pat-box"><div id="stPatGrid" class="pat-grid"></div></div>
       </div>
       <div style="margin-top:10px;text-align:right">
         <button type="submit" class="btn-primary">+ Add Staff</button>
@@ -93,7 +127,7 @@
     </form>
     <div class="card" style="margin-top:12px;padding:12px">
       <table>
-        <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Phone</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Login</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="staffRows"><tr><td colspan="6" class="muted">Loading staff...</td></tr></tbody>
       </table>
     </div>
@@ -103,12 +137,106 @@
 <script>
 const API_BASE = (window.location.origin && window.location.origin.startsWith('http')) ? '' : 'https://pos-software-production-2ea4918b.up.railway.app';
 let TOKEN = sessionStorage.getItem('sa_token') || '';
-let EMAIL = sessionStorage.getItem('sa_email') || '';
+let EMAIL = sessionStorage.getItem('sa_email') || 'shamiepz@gmail.com';
 let ACTIVE_STAFF_SHOP = null;
+let PAT_POINTS = [];
+let PAT_DRAWING = false;
 
 const $ = (id) => document.getElementById(id);
 function fmtDate(s) { return s ? new Date(s).toLocaleString() : '-'; }
 function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+let PAT_CURSOR = null;
+const PAT_SZ = 216, PAT_STEP = 72, PAT_HALF = 36, PAT_HIT_R = 29;
+function patCoord(i) { return { x: (i % 3) * PAT_STEP + PAT_HALF, y: Math.floor(i / 3) * PAT_STEP + PAT_HALF }; }
+function renderPatGrid() {
+  const g = $('stPatGrid');
+  if (!g) return;
+  const clr = PAT_POINTS.length >= 4 ? '#059669' : '#9E2A2B';
+  const polyPts = PAT_POINTS.map(i => { const c = patCoord(i); return `${c.x},${c.y}`; }).join(' ');
+  let svg = '';
+  if (PAT_POINTS.length > 1) {
+    svg += `<polyline points="${polyPts}" fill="none" stroke="${clr}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.22" />`;
+    svg += `<polyline points="${polyPts}" fill="none" stroke="${clr}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.92" />`;
+    for (let i = 1; i < PAT_POINTS.length; i++) {
+      const a = patCoord(PAT_POINTS[i - 1]), b = patCoord(PAT_POINTS[i]);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+      svg += `<polygon points="-4,-3.5 5,0 -4,3.5" fill="${clr}" opacity="0.85" transform="translate(${mx},${my}) rotate(${ang})" />`;
+    }
+  }
+  if (PAT_DRAWING && PAT_CURSOR && PAT_POINTS.length > 0) {
+    const last = patCoord(PAT_POINTS[PAT_POINTS.length - 1]);
+    svg += `<line x1="${last.x}" y1="${last.y}" x2="${PAT_CURSOR.x}" y2="${PAT_CURSOR.y}" stroke="${clr}" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="6 5" opacity="0.7" />`;
+  }
+  for (let i = 0; i < 9; i++) {
+    const c = patCoord(i), act = PAT_POINTS.includes(i), ord = PAT_POINTS.indexOf(i);
+    if (act) svg += `<circle cx="${c.x}" cy="${c.y}" r="20" fill="${clr}" opacity="0.12" />`;
+    svg += `<circle cx="${c.x}" cy="${c.y}" r="${act ? 16 : 13}" fill="#ffffff" stroke="${act ? clr : '#D6C7C2'}" stroke-width="${act ? 2.5 : 1.8}" />`;
+    svg += `<circle cx="${c.x}" cy="${c.y}" r="${act ? 6 : 4}" fill="${act ? clr : '#B8A39B'}" />`;
+    if (act) svg += `<g transform="translate(${c.x + 13},${c.y - 13})"><circle cx="0" cy="0" r="7.5" fill="#4A181D" /><text x="0" y="3" text-anchor="middle" fill="#fff" font-size="9" font-weight="bold">${ord + 1}</text></g>`;
+  }
+  g.innerHTML = `<svg class="pat-svg" viewBox="0 0 ${PAT_SZ} ${PAT_SZ}">${svg}</svg>`;
+  $('stPatStatus').textContent = PAT_POINTS.length >= 4 ? `Ready (${PAT_POINTS.length} dots)` : `Draw ${Math.max(0, 4 - PAT_POINTS.length)} more dot(s)`;
+}
+function addPatNode(idx) {
+  if (idx < 0 || idx > 8 || PAT_POINTS.includes(idx)) return;
+  if (PAT_POINTS.length > 0) {
+    const prev = PAT_POINTS[PAT_POINTS.length - 1];
+    const r1 = Math.floor(prev / 3), c1 = prev % 3, r2 = Math.floor(idx / 3), c2 = idx % 3;
+    if ((r1 + r2) % 2 === 0 && (c1 + c2) % 2 === 0) {
+      const mid = ((r1 + r2) / 2) * 3 + ((c1 + c2) / 2);
+      if (!PAT_POINTS.includes(mid)) PAT_POINTS.push(mid);
+    }
+  }
+  PAT_POINTS.push(idx);
+}
+function clearPat() { PAT_POINTS = []; PAT_CURSOR = null; renderPatGrid(); }
+function toggleStAuth() {
+  const isPat = $('stAuthType').value === 'pattern';
+  $('stPin').style.display = isPat ? 'none' : 'block';
+  $('stPatWrap').style.display = isPat ? 'block' : 'none';
+  if (isPat) renderPatGrid();
+}
+function bindPatEvents() {
+  const g = $('stPatGrid');
+  const localPt = (ev) => {
+    const r = g.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return { x: (ev.clientX - r.left) * (PAT_SZ / r.width), y: (ev.clientY - r.top) * (PAT_SZ / r.height) };
+  };
+  const check = (pt) => {
+    if (!pt) return;
+    let best = -1, bestD = PAT_HIT_R;
+    for (let i = 0; i < 9; i++) {
+      const c = patCoord(i), d = Math.hypot(pt.x - c.x, pt.y - c.y);
+      if (d <= bestD) { bestD = d; best = i; }
+    }
+    if (best !== -1) addPatNode(best);
+  };
+  g.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    try { g.setPointerCapture(ev.pointerId); } catch {}
+    PAT_DRAWING = true; PAT_POINTS = [];
+    const pt = localPt(ev); PAT_CURSOR = pt; check(pt); renderPatGrid();
+  });
+  g.addEventListener('pointermove', (ev) => {
+    if (!PAT_DRAWING) return;
+    ev.preventDefault();
+    const pt = localPt(ev);
+    if (pt) {
+      PAT_CURSOR = { x: Math.max(4, Math.min(PAT_SZ - 4, pt.x)), y: Math.max(4, Math.min(PAT_SZ - 4, pt.y)) };
+      check(pt);
+      renderPatGrid();
+    }
+  });
+  const end = (ev) => {
+    if (!PAT_DRAWING) return;
+    try { if (ev && ev.pointerId != null) g.releasePointerCapture(ev.pointerId); } catch {}
+    PAT_DRAWING = false; PAT_CURSOR = null; renderPatGrid();
+  };
+  g.addEventListener('pointerup', end);
+  g.addEventListener('pointercancel', end);
+}
 
 async function api(path, opts) {
   opts = opts || {};
@@ -124,6 +252,7 @@ function showMain() {
   $('mainScreen').style.display = 'block';
   $('whoami').textContent = 'Signed in as ' + EMAIL;
   loadShops();
+  loadTenantsV2();
 }
 
 $('loginForm').addEventListener('submit', async (e) => {
@@ -179,6 +308,7 @@ window.openStaffModal = async (shopId, shopName) => {
   $('staffModalTitle').textContent = 'Manage Staff — ' + shopName;
   $('staffModalSub').textContent = 'Shop ID: ' + shopId;
   $('staffMsg').innerHTML = '';
+  clearPat();
   $('staffModal').style.display = 'flex';
   await refreshStaffList();
 };
@@ -196,15 +326,16 @@ async function refreshStaffList() {
     const list = res.staff || [];
     $('staffRows').innerHTML = list.length ? list.map(u => {
       const dis = u.status === 'Disabled';
+      const lt = u.authType === 'pattern' ? 'Pattern' : '6-Digit PIN';
       return `<tr>
-        <td><b>${escapeHtml(u.name)}</b></td>
+        <td><b>${escapeHtml(u.name)}</b><div class="muted-sm">${escapeHtml(u.phone || '')}</div></td>
         <td class="muted-sm">${escapeHtml(u.username)}</td>
         <td>${escapeHtml(u.role)}</td>
-        <td class="muted-sm">${escapeHtml(u.phone || '-')}</td>
+        <td><span class="pill pill-warn">${lt}</span></td>
         <td><span class="pill ${dis ? 'pill-bad' : 'pill-ok'}">${dis ? 'Disabled' : 'Active'}</span></td>
         <td class="row">
           <button class="btn-ghost" onclick="toggleStaffStatus('${escapeHtml(u.id)}','${dis ? 'Active' : 'Disabled'}')">${dis ? 'Enable' : 'Disable'}</button>
-          <button class="btn-ghost" onclick="resetStaffPw('${escapeHtml(u.id)}','${escapeHtml(u.username)}')">Reset PW</button>
+          <button class="btn-ghost" onclick="resetStaffPin('${escapeHtml(u.id)}','${escapeHtml(u.username)}')">Reset PIN</button>
           <button class="btn-danger" onclick="removeStaff('${escapeHtml(u.id)}','${escapeHtml(u.username)}')">Delete</button>
         </td>
       </tr>`;
@@ -219,17 +350,22 @@ $('addStaffForm').addEventListener('submit', async (e) => {
   if (!ACTIVE_STAFF_SHOP) return;
   $('staffMsg').innerHTML = '';
   try {
+    const authType = $('stAuthType').value;
+    const secretVal = authType === 'pattern' ? ('pat:' + PAT_POINTS.join('-')) : $('stPin').value.replace(/\D/g, '');
     const payload = {
       name: $('stName').value.trim(),
       username: $('stUser').value.trim().toLowerCase(),
-      password: $('stPass').value,
+      pin: secretVal,
+      authType,
       role: $('stRole').value,
       phone: $('stPhone').value.trim(),
       hourlyRate: Number($('stRate').value) || 0
     };
     const r = await api(`/api/admin/shops/${ACTIVE_STAFF_SHOP.id}/staff`, { method: 'POST', body: JSON.stringify(payload) });
     $('addStaffForm').reset();
-    $('staffMsg').innerHTML = `<div class="okmsg">Added <b>${escapeHtml(r.staff.name)}</b> (${escapeHtml(r.staff.role)}) &amp; synced live (v${r.version}).</div>`;
+    clearPat();
+    toggleStAuth();
+    $('staffMsg').innerHTML = `<div class="okmsg">Added <b>${escapeHtml(r.staff.name)}</b> (${escapeHtml(r.staff.role)} • ${authType === 'pattern' ? 'Pattern' : '6-Digit PIN'}) &amp; synced live (v${r.version}).</div>`;
     await refreshStaffList();
     loadShops();
   } catch (err) {
@@ -247,14 +383,15 @@ window.toggleStaffStatus = async (empId, status) => {
   } catch (err) { $('staffMsg').innerHTML = '<div class="err">' + escapeHtml(err.message) + '</div>'; }
 };
 
-window.resetStaffPw = async (empId, uname) => {
+window.resetStaffPin = async (empId, uname) => {
   if (!ACTIVE_STAFF_SHOP) return;
-  const pw = prompt('Enter new password for ' + uname + ' (8+ chars, letters & numbers):');
-  if (!pw) return;
+  const pin = prompt('Enter new 6-digit PIN for ' + uname + ' (numbers only, e.g. 123456):');
+  if (!pin) return;
   $('staffMsg').innerHTML = '';
   try {
-    await api(`/api/admin/shops/${ACTIVE_STAFF_SHOP.id}/staff/${empId}`, { method: 'PATCH', body: JSON.stringify({ password: pw }) });
-    $('staffMsg').innerHTML = `<div class="okmsg">Password updated for <b>${escapeHtml(uname)}</b> &amp; synced live.</div>`;
+    await api(`/api/admin/shops/${ACTIVE_STAFF_SHOP.id}/staff/${empId}`, { method: 'PATCH', body: JSON.stringify({ pin: pin.trim(), authType: 'pin' }) });
+    $('staffMsg').innerHTML = `<div class="okmsg">6-Digit PIN updated for <b>${escapeHtml(uname)}</b> &amp; synced live.</div>`;
+    await refreshStaffList();
   } catch (err) { $('staffMsg').innerHTML = '<div class="err">' + escapeHtml(err.message) + '</div>'; }
 };
 
@@ -285,6 +422,78 @@ window.deleteShop = async (id, name) => {
   catch (err) { $('globalErr').innerHTML = '<div class="err">' + escapeHtml(err.message) + '</div>'; }
 };
 
+
+async function loadTenantsV2() {
+  try {
+    const [tel, tList] = await Promise.all([
+      api('/api/v2/super-admin/telemetry'),
+      api('/api/v2/super-admin/tenants')
+    ]);
+    const t = tel.telemetry || {};
+    $('mtTelemetry').textContent = `Tenants: ${t.active_tenants || 0}/${t.total_tenants || 0} active • Branches: ${t.active_branches || 0} • Terminals: ${t.active_terminals || 0} • Pending Sync: ${t.pending_sync_events || 0} • DLQ: ${t.dlq_sync_events || 0} • Orders (24h): ${t.orders_last_24h || 0}`;
+    const rows = tList.tenants || [];
+    $('tenantRows').innerHTML = rows.length ? rows.map(x => `<tr>
+      <td><b>${escapeHtml(x.name)}</b><div class="muted-sm">${escapeHtml(x.id)}</div></td>
+      <td><span class="pill ${x.status === 'suspended' ? 'pill-bad' : 'pill-ok'}">${escapeHtml(x.status)}</span> <span class="muted-sm">${escapeHtml(x.plan)}</span></td>
+      <td>${x.branch_count || 0} / ${x.branch_limit}</td>
+      <td>${x.terminal_count || 0} / ${x.terminal_limit}</td>
+      <td>${x.order_count || 0}</td>
+      <td class="row">
+        <button class="btn-primary" onclick="impersonateTenant('${escapeHtml(x.id)}','${escapeHtml(x.name)}')">Impersonate (15m)</button>
+        <button class="btn-ghost" onclick="toggleTenantSuspend('${escapeHtml(x.id)}','${x.status === 'suspended' ? 'active' : 'suspended'}')">${x.status === 'suspended' ? 'Activate' : 'Suspend'}</button>
+      </td>
+    </tr>`).join('') : '<tr><td colspan="6" class="muted">No v2 tenants yet.</td></tr>';
+  } catch (err) {
+    $('mtTelemetry').textContent = 'Multi-tenant v2 unavailable: ' + err.message;
+  }
+}
+
+$('createTenantForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('mtMsg').innerHTML = '';
+  try {
+    const plan = $('tnPlan').value;
+    const r = await api('/api/v2/super-admin/tenants', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: $('tnName').value.trim(),
+        defaultBranchName: $('tnBranch').value.trim() || undefined,
+        ownerName: $('tnOwnerName').value.trim(),
+        ownerUsername: $('tnOwnerUser').value.trim().toLowerCase(),
+        ownerPin: $('tnOwnerPin').value.replace(/\D/g, ''),
+        plan,
+        branchLimit: plan === 'enterprise' ? 50 : 20
+      })
+    });
+    $('createTenantForm').reset();
+    $('mtMsg').innerHTML = `<div class="okmsg">Provisioned tenant <b>${escapeHtml(r.tenant.name)}</b> (ID: ${escapeHtml(r.tenant.id)}) with branch <b>${escapeHtml(r.defaultBranch.name)}</b>.</div>`;
+    loadTenantsV2();
+  } catch (err) {
+    $('mtMsg').innerHTML = '<div class="err">' + escapeHtml(err.message) + '</div>';
+  }
+});
+
+window.toggleTenantSuspend = async (id, nextStatus) => {
+  let suspendReason = '';
+  if (nextStatus === 'suspended') suspendReason = prompt('Reason for suspending this tenant:') || '';
+  try {
+    await api(`/api/v2/super-admin/tenants/${id}`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus, suspendReason }) });
+    loadTenantsV2();
+  } catch (err) { $('mtMsg').innerHTML = '<div class="err">' + escapeHtml(err.message) + '</div>'; }
+};
+
+window.impersonateTenant = async (tenantId, tenantName) => {
+  const reason = prompt(`Mandatory reason to impersonate Tenant Owner of "${tenantName}" (logged in audit trail):`);
+  if (!reason || reason.trim().length < 5) return;
+  const ticketId = prompt('Optional support ticket ID (leave blank if none):') || '';
+  $('mtMsg').innerHTML = '';
+  try {
+    const r = await api('/api/v2/super-admin/impersonate', { method: 'POST', body: JSON.stringify({ tenantId, reason: reason.trim(), ticketId: ticketId.trim() }) });
+    $('mtMsg').innerHTML = `<div class="okmsg"><b>Impersonation token issued (15 min)</b> for ${escapeHtml(r.impersonatedUser.username)} — audited.<div style="margin-top:6px"><input readonly value="${escapeHtml(r.accessToken)}" onclick="this.select()"></div></div>`;
+  } catch (err) { $('mtMsg').innerHTML = '<div class="err">' + escapeHtml(err.message) + '</div>'; }
+};
+
+bindPatEvents();
 if (TOKEN) showMain();
 </script>
 </body>

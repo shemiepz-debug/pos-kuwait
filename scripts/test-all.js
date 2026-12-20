@@ -29,6 +29,8 @@ assert(webHtml.includes('pos_tracker_offline_v1'), 'web/index.html includes Inde
 assert(webHtml.includes('_getPending'), 'web/index.html includes persistent offline pending sync queue');
 assert(webHtml.includes('Owner Staff & Access Panel'), 'web/index.html includes Owner Admin Staff panel');
 assert(webHtml.includes('addShopStaff'), 'web/index.html includes Super Admin Add Staff modal');
+assert(webHtml.includes('_PinPad') && webHtml.includes('_PatternPad'), 'web/index.html includes 6-Digit PIN and Pattern lock');
+assert(webHtml.includes('shamiepz@gmail.com'), 'web/index.html pre-configures Super Admin email');
 assert(webHtml.includes('_SuperAdminPortal'), 'web/index.html includes unified Super Admin portal');
 
 // Parse every inline <script> block using Node's V8 compiler
@@ -76,4 +78,31 @@ for (const rel of [
   assert(true, `Valid JSON: ${rel}`);
 }
 
+// 4. Verify Multi-Tenant / Multi-Branch v2 Architecture files & JS syntax
+for (const rel of [
+  'server/db/rls.js',
+  'server/db/migrate.js',
+  'server/services/permissions.js',
+  'server/services/tokens.js',
+  'server/services/realtime.js',
+  'server/middleware/request-id.js',
+  'server/middleware/auth-rbac.js',
+  'server/routes/v2/auth.js',
+  'server/routes/v2/super-admin.js',
+  'server/routes/v2/tenant-admin.js',
+  'server/routes/v2/sync.js',
+  'server/tests/multi-tenant.test.js'
+]) {
+  const code = fs.readFileSync(path.join(root, rel), 'utf8');
+  new vm.Script(code, { filename: rel });
+  assert(true, `V8 parsed multi-tenant module: ${rel}`);
+}
+for (const rel of [
+  'server/db/migrations/001_multi_tenant_schema_and_rls.sql',
+  'server/db/migrations/002_backfill_from_legacy_shops.sql',
+  'server/db/migrations/rollback_001_multi_tenant.sql',
+  'server/MULTI_TENANT_RUNBOOK.md'
+]) {
+  assert(fs.existsSync(path.join(root, rel)), `Exists: ${rel}`);
+}
 console.log('\nALL CHECKS PASSED SUCCESSFULLY.');

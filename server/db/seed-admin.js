@@ -1,12 +1,12 @@
 'use strict';
-// Usage: SUPER_ADMIN_EMAIL=you@example.com SUPER_ADMIN_PASSWORD='Str0ngPass!' node db/seed-admin.js
+// Usage: node db/seed-admin.js (defaults to shamiepz@gmail.com / 123456789 unless env vars override)
 const bcrypt = require('bcryptjs');
 const pool = require('./pool');
 (async () => {
-  const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
-  const password = process.env.SUPER_ADMIN_PASSWORD || '';
+  const email = (process.env.SUPER_ADMIN_EMAIL || 'shamiepz@gmail.com').trim().toLowerCase();
+  const password = process.env.SUPER_ADMIN_PASSWORD || '123456789';
   if (!email || password.length < 8) {
-    console.error('Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD (8+ chars) as environment variables first.');
+    console.error('SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD (8+ chars) are required.');
     process.exit(1);
   }
   const hash = await bcrypt.hash(password, 12);

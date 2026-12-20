@@ -10,19 +10,31 @@ const router = express.Router();
 
 const ALLOWED_ROLES = ['Admin', 'Manager', 'Purchase Manager', 'Cashier'];
 
-// Matches web/index.html PBKDF2-SHA256 password hashing (ws = 310000 iterations)
-function hashStaffPassword(password) {
+// Matches web/index.html PBKDF2-SHA256 hashing (ws = 310000 iterations)
+function hashStaffCredential(secretValue) {
   const salt = crypto.randomBytes(16).toString('hex');
   const iter = 310000;
-  const passHash = crypto.pbkdf2Sync(String(password), salt, iter, 32, 'sha256').toString('hex');
+  const passHash = crypto.pbkdf2Sync(String(secretValue), salt, iter, 32, 'sha256').toString('hex');
   return { salt, iter, passHash };
 }
 
-function validatePassword(pw) {
-  const s = String(pw || '');
-  if (s.length < 8) return 'Password must be at least 8 characters.';
-  if (!/[A-Za-z]/.test(s) || !/\d/.test(s)) return 'Password must include letters and numbers.';
-  return '';
+function validateShopCredential(val, authType) {
+  const s = String(val || '').trim();
+  const isPat = authType === 'pattern' || s.startsWith('pat:');
+  if (isPat) {
+    if (!/^pat:[0-8](-[0-8]){3,8}$/.test(s)) {
+      return { error: 'Pattern must connect at least 4 dots on the 3x3 grid.' };
+    }
+    const pts = s.slice(4).split('-');
+    if (new Set(pts).size !== pts.length || pts.length < 4) {
+      return { error: 'Pattern must connect at least 4 distinct dots.' };
+    }
+    return { ok: true, authType: 'pattern', value: s };
+  }
+  if (!/^\d{6}$/.test(s)) {
+    return { error: 'PIN must be exactly 6 digits (numbers only, e.g. 123456).' };
+  }
+  return { ok: true, authType: 'pin', value: s };
 }
 
 function stripSecrets(emp) {
@@ -108,9 +120,9 @@ router.get('/shops/:id/staff', async (req, res) => {
   res.json({ shopId: shop.id, shopName: shop.name, version: Number(shop.version), staff, branches });
 });
 
-// Add staff member to a shop and broadcast real-time SSE update
+// Add staff member (6-Digit PIN or Pattern) and broadcast real-time SSE update
 router.post('/shops/:id/staff', async (req, res) => {
-  const { name, username, password, role, phone, email, hourlyRate, branchId } = req.body || {};
+  const { name, username, password, pin, authType, role, phone, email, hourlyRate, branchId } = req.body || {};
   const cleanName = String(name || '').trim();
   const cleanUser = String(username || '').trim().toLowerCase();
   const cleanRole = ALLOWED_ROLES.includes(role) ? role : 'Cashier';
@@ -119,8 +131,8 @@ router.post('/shops/:id/staff', async (req, res) => {
   if (!/^[a-z0-9._-]{3,}$/.test(cleanUser)) {
     return res.status(400).json({ error: 'Username needs 3+ letters, numbers, dot, dash, or underscore.' });
   }
-  const pwErr = validatePassword(password);
-  if (pwErr) return res.status(400).json({ error: pwErr });
+  const cred = validateShopCredential(pin !== undefined ? pin : password, authType);
+  if (cred.error) return res.status(400).json({ error: cred.error });
 
   const r = await pool.query('SELECT * FROM shops WHERE id=$1', [req.params.id]);
   const shop = r.rows[0];
@@ -140,12 +152,13 @@ router.post('/shops/:id/staff', async (req, res) => {
     phone: String(phone || '').trim(),
     role: cleanRole,
     status: 'Active',
+    authType: cred.authType,
     hourlyRate: Number(hourlyRate) || 0,
     branchId: branchId || (Array.isArray(data.branches) && data.branches[0] ? data.branches[0].id : 'br-1'),
     shifts: 0,
     hours: 0,
     tips: 0,
-    ...hashStaffPassword(password),
+    ...hashStaffCredential(cred.value),
     pwDefault: false
   };
 
@@ -155,7 +168,7 @@ router.post('/shops/:id/staff', async (req, res) => {
     [data, req.params.id]
   );
   const newVersion = Number(upd.rows[0].version);
-  await audit(req.adminEmail, 'STAFF_ADDED', req.params.id, `${cleanUser} (${cleanRole})`);
+  await audit(req.adminEmail, 'STAFF_ADDED', req.params.id, `${cleanUser} (${cleanRole}, ${cred.authType})`);
   realtime.broadcast(req.params.id, {
     version: newVersion,
     updatedBy: 'super_admin',
@@ -166,7 +179,7 @@ router.post('/shops/:id/staff', async (req, res) => {
   res.json({ ok: true, staff: stripSecrets(newEmp), version: newVersion });
 });
 
-// Update staff details, status, or reset password
+// Update staff details, status, or reset 6-Digit PIN / Pattern
 router.patch('/shops/:id/staff/:empId', async (req, res) => {
   const r = await pool.query('SELECT * FROM shops WHERE id=$1', [req.params.id]);
   const shop = r.rows[0];
@@ -198,11 +211,12 @@ router.patch('/shops/:id/staff/:empId', async (req, res) => {
   cur.status = nextStatus;
 
   let detail = `${cur.username} (${cur.role}, ${cur.status})`;
-  if (req.body.password) {
-    const pwErr = validatePassword(req.body.password);
-    if (pwErr) return res.status(400).json({ error: pwErr });
-    Object.assign(cur, hashStaffPassword(req.body.password), { pwDefault: false });
-    detail += ' + password reset';
+  const newSecret = req.body.pin !== undefined ? req.body.pin : req.body.password;
+  if (newSecret) {
+    const cred = validateShopCredential(newSecret, req.body.authType);
+    if (cred.error) return res.status(400).json({ error: cred.error });
+    Object.assign(cur, hashStaffCredential(cred.value), { authType: cred.authType, pwDefault: false });
+    detail += ` + ${cred.authType} reset`;
   }
 
   employees[idx] = cur;
